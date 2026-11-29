@@ -6,7 +6,7 @@ Functions to process nodes in HTML code.
 import logging
 from collections.abc import Callable, Sequence
 from copy import deepcopy
-from itertools import chain
+from itertools import chain, pairwise
 from typing import Any
 
 from lxml.etree import Element, SubElement, XPath, _Element, strip_elements, strip_tags, tostring
@@ -467,8 +467,64 @@ def convert_link(elem: HtmlElement, base_url: str | None) -> None:
         elem.set("target", target)
 
 
+def _is_line_number_cell(cell: _Element) -> bool:
+    """Whether the cell only lists line numbers, one per line, as syntax highlighters render them."""
+    numbers = [text.strip() for text in cell.itertext() if text.strip()]
+    return bool(numbers) and all(number.isdigit() for number in numbers)
+
+
+def _code_lines(cell: _Element) -> int:
+    """Number of lines of code in the cell: the lines of its <pre>, or one per line element."""
+    if (pre := cell.find(".//pre")) is not None:
+        return len(pre.text_content().rstrip("\n").split("\n"))
+    return sum(1 for line in cell.iter("div", "p") if next(line.iterdescendants("div", "p"), None) is None)
+
+
+def convert_line_number_table(table: _Element) -> None:
+    """Replace a one-row table pairing line numbers with code (Pygments, Crayon) by the code alone."""
+    rows = table.findall("tr")
+    if len(rows) != 1:
+        return
+    cells = [cell for cell in rows[0] if cell.tag in ("td", "th")]
+    if len(cells) != 2 or not _is_line_number_cell(cells[0]):
+        return
+    numbers = [int(text.strip()) for text in cells[0].itertext() if text.strip()]
+    # the gutter counts the code lines from 1: a data table whose first cell holds a number does not match
+    if numbers[0] != 1 or any(b - a != 1 for a, b in pairwise(numbers)) or len(numbers) > _code_lines(cells[1]):
+        return
+    pre = Element("pre")
+    pre.tail = table.tail
+    inner = cells[1].find(".//pre")
+    if (
+        inner is not None
+        and all(child.tag == "code" or not (child.text_content() or "").strip() for child in inner)
+        and any(child.tag == "code" for child in inner)
+    ):
+        # the highlighter already wrapped the code: keep its element, class and all
+        code = next(child for child in inner if child.tag == "code")
+    else:
+        code = Element("code", dict(inner.attrib) if inner is not None else None)
+        if inner is not None:
+            code.text = inner.text
+            for child in list(inner):
+                code.append(child)
+        else:
+            # Crayon lays the code out as one leaf element per line: the boundaries become newlines
+            lines = [line for line in cells[1].iter("div", "p") if next(line.iterdescendants("div", "p"), None) is None]
+            code.text = (
+                "".join("".join(line.itertext()).rstrip() + "\n" for line in lines) if lines else cells[1].text_content()
+            )
+    pre.append(code)
+    table.addprevious(pre)
+    delete_element(table, keep_tail=False)
+
+
 def convert_tags(tree: HtmlElement, options: Extractor, url: str | None = None) -> HtmlElement:
     "Simplify markup and convert relevant HTML tags to an XML standard."
+    # a table pairing line numbers with code is a code block, not a table
+    for table in list(tree.iter("table")):
+        convert_line_number_table(table)
+
     # Documentation permalinks (Sphinx headerlink ¶, rustdoc doc-anchor §) are decoration,
     # not content: drop them before the <a> pass, while their classes still exist. Only
     # same-page fragments qualify, so anchors with an empty or cross-page target stay in

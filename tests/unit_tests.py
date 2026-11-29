@@ -4411,6 +4411,71 @@ def test_aria_layout_table_reclassified(role):
     assert doc.find(".//table") is None
 
 
+@pytest.mark.parametrize(
+    "code_block, expected",
+    [
+        pytest.param(
+            '<table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre>'
+            '<span class="normal">1</span>\n<span class="normal">2</span></pre></div></td>'
+            '<td class="code"><div class="highlight"><pre><span class="k">def</span> f():\n'
+            '    <span class="k">return</span> 1\n</pre></div></td></tr></table>',
+            "def f():\n    return 1\n",
+            id="pygments",
+        ),
+        pytest.param(
+            '<table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre>1</pre></div></td>'
+            '<td class="code"><div class="highlight"><pre><span></span><code class="language-python">import os\n'
+            "print(os)</code></pre></div></td></tr></table>",
+            "import os\nprint(os)\n",
+            id="language-hint-kept",
+        ),
+        pytest.param(
+            '<table class="crayon-table"><tr><td class="crayon-nums"><div class="crayon-num">1</div>'
+            '<div class="crayon-num">2</div></td><td class="urvanov-syntax-highlighter-code"><div class="crayon-pre">'
+            '<div class="crayon-line">x = 1</div><div class="crayon-line">y = 2</div></div></td></tr></table>',
+            "x = 1\ny = 2\n",
+            id="crayon",
+        ),
+        pytest.param(
+            '<table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre>1</pre></div></td>'
+            '<td class="code"><div class="highlight"><pre>a = 1\nb = 2</pre></div></td></tr></table>',
+            "a = 1\nb = 2\n",
+            id="single-number-gutter",
+        ),
+    ],
+)
+def test_line_number_table_becomes_code(code_block, expected):
+    "A table pairing a gutter of line numbers with code is a code block, not a table (#1187)."
+    opts = core.Extractor()
+    opts.tables = True
+    doc = html.fromstring(f"<html><body><article><p>Text about the code below.</p>{code_block}</article></body></html>")
+    convert_tags(doc, opts)
+    assert doc.find(".//table") is None
+    code = doc.find(".//code")
+    assert code is not None
+    assert code.text_content().rstrip("\n") == expected.rstrip("\n")
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        pytest.param("<table><tr><td>1</td><td>Apples</td></tr><tr><td>2</td><td>Pears</td></tr></table>", id="data-rows"),
+        pytest.param("<table><tr><td>1</td><td>Apples</td></tr></table>", id="single-data-row"),
+        pytest.param(
+            "<table><tr><td>1<br>2</td><td>Apples and pears and plums and cherries and peaches</td></tr></table>",
+            id="short-code-cell",
+        ),
+    ],
+)
+def test_line_number_table_not_confused_with_data(table):
+    "Ordinary tables and gutters whose numbers do not count the code lines stay tables."
+    opts = core.Extractor()
+    opts.tables = True
+    doc = html.fromstring(f"<html><body><article><p>Text about the table below.</p>{table}</article></body></html>")
+    convert_tags(doc, opts)
+    assert doc.find(".//table") is not None
+
+
 def test_sanitize_tree_th_dedup():
     "sanitize_tree marks only the first <th>-containing row per parent as role=head; subsequent th-rows are plain cells."
     opts = core.Extractor()
