@@ -256,7 +256,10 @@ _UI_META_CLASS_TOKENS = (
     "overlay",
 )
 _MISC_CLASS_TOKENS = ("options", "expand", "obfuscated", "blurred")
-_LEGACY_SITE_CLASS_TOKENS = ("mol-factbox", "yin", "zlylin", "nfoline")
+# 'yin' (Chinese-page boilerplate, #186) must START a class token: as a bare substring it also
+# discarded ordinary words ('tx-countryinformation', 'playing', 'buying', 'paying') carrying real
+# content (#1198). Same token-boundary rule as 'link'/'bottom' in PRECISION_DISCARD_XPATH.
+_LEGACY_SITE_CLASS_TOKENS = ("mol-factbox", r"(^|\s)yin", "zlylin", "nfoline")
 
 # id/class concept tokens, checked on BOTH attributes in the xpath below. NOTE re:test(@id|@class,...)
 # tests only the SOURCE-FIRST attribute (XPath string(node-set)=first node), so each is applied

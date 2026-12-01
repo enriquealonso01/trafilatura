@@ -2712,6 +2712,44 @@ def test_overall_discard_legacy_tokens():
     assert not _xpath_hits(xp.OVERALL_DISCARD_XPATH, 'class="xg1"')  # removed 2026-07-10
 
 
+def test_overall_discard_yin_starts_token_only():
+    "regression (#1198): 'yin' must start a class token, not merely occur inside one. As a bare \
+    substring it discarded ordinary words ('tx-countryinformation' on TYPO3 municipal pages, \
+    'playing', 'buying', 'paying') that wrap the page's most useful content."
+    discarded = partial(_xpath_hits, xp.OVERALL_DISCARD_XPATH)
+    # still discarded: the token alone, or at the head of a compound / among other tokens
+    assert discarded('class="yin"')
+    assert discarded('class="yin-box"')
+    assert discarded('class="article yin"')
+    assert discarded('class="yin widget"')
+    # ordinary words containing the letters: must NOT be discarded
+    assert not discarded('class="tx-countryinformation"')
+    assert not discarded('class="playing"')
+    assert not discarded('class="buying-selling"')
+    assert not discarded('class="paying"')
+    assert not discarded('class="foo-yin"')  # token tail, not head
+
+
+def test_overall_discard_keeps_countryinformation_box():
+    "regression (#1198), end-to-end: the TYPO3 'tx-countryinformation' block is the page's real \
+    content and must survive extraction."
+    page = (
+        "<html><body><main><h1>Gemeindeamt</h1>"
+        "<p>Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor "
+        "incididunt ut labore.</p>"
+        "<p>Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip "
+        "ex ea commodo.</p>"
+        "<p>Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu "
+        "fugiat nulla pariatur.</p>"
+        '<div class="tx-countryinformation"><h2>Ihr Gemeindeamt</h2>'
+        "<p>Hauptplatz 1, 1234 Musterort</p>"
+        "<p>Parteienverkehr: Montag bis Freitag 08:00 bis 12:00 Uhr</p></div>"
+        "</main></body></html>"
+    )
+    assert "Hauptplatz 1" in (extract(page, favor_recall=True) or "")
+    assert "Hauptplatz 1" in (extract(page) or "")
+
+
 def test_overall_discard_matches_both_attributes():
     "regression: discard tokens must match whichever of id/class carries them, regardless of \
     attribute order in the source (re:test(@id|@class,...) alone only tests the source-FIRST one). \
