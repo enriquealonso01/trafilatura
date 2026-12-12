@@ -5806,6 +5806,26 @@ def test_tree_cleaning_recall_keeps_paragraphs(options, monkeypatch):
     assert tree_cleaning(html.fromstring(doc), options).find(".//p") is not None
 
 
+def test_tree_cleaning_undo_does_not_resurrect_scripts():
+    """The restored copy must not bring back elements that are never content: the undo reverts the
+    deletion of paragraphs, not the removal of scripts, styles and other non-rendered markup (#1231)."""
+    doc = (
+        "<html><body><header><span>Navigation</span><script>window.checkout = 1;</script>"
+        "<style>.a{color:red}</style></header><footer><p>Newsletter text</p></footer></body></html>"
+    )
+    for recall, fast in ((False, False), (True, False), (True, True)):
+        options = core.Extractor(recall=recall, fast=fast)
+        cleaned = tree_cleaning(html.fromstring(doc), options)
+        assert "window.checkout" not in cleaned.text_content(), (recall, fast)
+        assert "color:red" not in cleaned.text_content(), (recall, fast)
+        assert "Newsletter text" in cleaned.text_content(), (recall, fast)
+    # and end to end: no script text in the output, whatever the settings
+    for kwargs in ({}, {"favor_recall": True}, {"favor_recall": True, "fast": True}, {"favor_precision": True}):
+        for output_format in ("txt", "markdown"):
+            result = extract(doc, output_format=output_format, **kwargs) or ""
+            assert "window.checkout" not in result, (kwargs, output_format)
+
+
 def test_tree_cleaning_undo_without_tables():
     "Outside recall, the restored copy keeps the cell paragraphs but not the table markup."
     doc = "<html><body><table><tr><td><p>cell one</p></td><td><p>cell two</p></td></tr></table></body></html>"

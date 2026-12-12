@@ -84,6 +84,22 @@ def _handle_forms(tree: HtmlElement) -> None:
 # fallback or embedded copies: paragraphs inside them neither count as removed nor as surviving content
 ALTERNATE_CONTENT = {"noscript", "fencedframe"}
 UNDO_MAX_WORDS = 50
+# elements whose text a browser never shows as page text: removed on every path, the undo included (#1231)
+NON_CONTENT = {
+    "script",
+    "style",
+    "noscript",
+    "template",
+    "head",
+    "iframe",
+    "object",
+    "embed",
+    "applet",
+    "svg",
+    "canvas",
+    "audio",
+    "video",
+}
 
 
 def tree_cleaning(tree: HtmlElement, options: Extractor) -> HtmlElement:
@@ -154,6 +170,9 @@ def tree_cleaning(tree: HtmlElement, options: Extractor) -> HtmlElement:
     )
     if next(survives, True) is False and not any(survives):
         tcopy = deepcopy(tree)
+        # the undo stands in for the paragraphs only: markup a browser never renders as text
+        # (scripts, styles, ...) must not come back with the copy (#1231)
+        strip_elements(tcopy, *(cleaning_list & NON_CONTENT), with_tail=False)
     strip_elements(tree, *cleaning_list, with_tail=False)
     if tcopy is not None and (options.focus == "recall" or len(" ".join(tree.itertext()).split()) < UNDO_MAX_WORDS):
         tree = tcopy
